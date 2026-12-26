@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gold loan analysis · IntelliDoc</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <nav class="nav">
+    <a class="brand" href="/"><span class="mark">I</span> IntelliDoc</a>
+    <a class="nav-note" href="/">New document</a>
+  </nav>
+  <main class="wrap result-wrap">
+    <div class="eyebrow dark">GOLD LOAN ANALYSIS</div>
+    <h1 class="result-title">{{ job.name }}</h1>
+    {% if job.error %}
+      <section class="error result-error" role="alert">
+        <strong>Analysis could not finish.</strong>
+        <p>{{ job.error }}</p>
+      </section>
+      {% if job.pages %}
+        <div class="eyebrow dark section-label">EXTRACTED PAGE TEXT</div>
+        {% for page in job.pages %}
+          <section class="page-card"><header><h2>Page {{ page.number }}</h2><span class="badge {{ 'warn' if page.low_confidence else 'good' }}">{% if page.method == 'ocr' %}OCR · {% if page.low_confidence %}low confidence{% else %}{{ '%.0f'|format(page.confidence or 0) }}% confidence{% endif %}{% else %}Text extracted{% endif %}</span></header><pre>{{ page.text or 'No readable text found on this page.' }}</pre></section>
+        {% endfor %}
+      {% endif %}
+    {% else %}
+      <section class="risk-overview" aria-label="AI-assisted risk indicator">
+        <article class="risk-score-card">
+          <span class="summary-label">RISK SCORE{% if not job.analysis.risk.complete %} · INCOMPLETE{% endif %}</span>
+          <strong class="risk-score">{{ job.analysis.risk.score }}<small>/100</small></strong>
+          <p>AI-assisted indicator, not a legal judgment or probability.</p>
+          <p class="score-formula">{{ job.analysis.risk.formula }}</p>
+          {% if not job.analysis.risk.complete %}<p class="score-incomplete">Only {{ job.analysis.risk.analyzed_clauses }} of {{ job.analysis.risk.total_clauses }} clauses were analyzed.</p>{% endif %}
+        </article>
+        <article class="overall-risk-card">
+          <span class="summary-label">OVERALL RISK LEVEL</span>
+          <strong class="overall-risk risk-{{ job.analysis.risk.overall_level|lower }}">{{ job.analysis.risk.overall_level }}</strong>
+          <div class="risk-counts">
+            <span><b>{{ job.analysis.risk.counts.High }}</b> High</span>
+            <span><b>{{ job.analysis.risk.counts.Medium }}</b> Medium</span>
+            <span><b>{{ job.analysis.risk.counts.Low }}</b> Low</span>
+          </div>
+          <p>{{ job.analysis.risk.conflicts }} cross-clause conflict{{ '' if job.analysis.risk.conflicts == 1 else 's' }} · {{ job.analysis.risk.analyzed_clauses }}/{{ job.analysis.risk.total_clauses }} clauses analyzed</p>
+        </article>
+      </section>
+      <section class="analysis-summary">
+        <div><span class="summary-label">DOCUMENT</span><strong>{{ job.analysis.document_type }}</strong></div>
+        <div><span class="summary-label">PAGES READ</span><strong>{{ job.pages|length }}</strong></div>
+        <div><span class="summary-label">CLAUSES SPLIT</span><strong>{{ job.analysis.total_clauses }}</strong></div>
+        <div><span class="summary-label">LOCAL MODEL</span><strong>{{ job.analysis.model }}</strong></div>
+        <div><span class="summary-label">CONTEXT LIMIT</span><strong>{{ job.analysis.num_ctx }} tokens</strong></div>
+      </section>
+      <div class="eyebrow dark section-label">CLAUSE FINDINGS</div>
+      {% if job.analysis.findings %}
+        <div class="finding-list">
+          {% for finding in job.analysis.findings %}
+            <article class="finding-card">
+              <header class="finding-header">
+                <div><span class="finding-reference">{{ finding.finding_type or 'Clause' }} · Page {{ finding.page }} · Clause {{ finding.clause_number }}</span><h2>{{ finding.title }}</h2></div>
+                <div class="finding-badges"><span class="analysis-basis">{{ finding.basis }}</span><span class="risk-badge risk-{{ finding.risk_level|lower|replace(' ', '-') }}">{{ finding.risk_level }}</span></div>
+              </header>
+              <div class="source-block"><span class="source-label">VERIFIED TEXT FROM DOCUMENT</span><blockquote>{{ finding.source_quote }}</blockquote></div>
+              {% if finding.quotes %}
+                <div class="conflict-sources"><h3>Both verified clauses</h3>
+                  {% for quote in finding.quotes %}<div class="source-block"><span class="source-label">PAGE {{ quote.page }} · CLAUSE {{ quote.clause_number }}</span><blockquote>{{ quote.text }}</blockquote></div>{% endfor %}
+                </div>
+              {% endif %}
+              <div class="finding-detail"><h3>In simple terms</h3><p>{{ finding.explanation }}</p></div>
+              <div class="finding-detail"><h3>Why it matters</h3><p>{{ finding.reason }}</p></div>
+              <div class="finding-detail"><h3>Possible consequence</h3><p>{{ finding.possible_consequence }}</p></div>
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <section class="page-card"><p>No conditions were flagged by the local model. Review the agreement yourself before signing.</p></section>
+      {% endif %}
+      <details class="clause-details">
+        <summary>View all {{ job.clauses|length }} split clauses</summary>
+        {% for clause in job.clauses %}
+          <article class="split-clause"><span>Page {{ clause.page }} · Clause {{ clause.number }}</span><h3>{{ clause.title }}</h3><pre>{{ clause.text }}</pre></article>
+        {% endfor %}
+      </details>
+      {% if job.analysis.timings %}
+        <details class="timing-details"><summary>Analysis timings</summary>
+          <p>Clause splitting {{ job.analysis.timings.split_seconds }}s · Checklist {{ job.analysis.timings.checklist_seconds }}s · Finding merge {{ job.analysis.timings.merge_seconds }}s · Total {{ job.analysis.timings.total_seconds }}s</p>
+          {% for batch in job.analysis.timings.model_batches %}<p>Model batch {{ loop.index }} ({{ batch.clauses|join(', ') }}): {{ batch.seconds }}s across {{ batch.attempts }} attempt{{ '' if batch.attempts == 1 else 's' }}</p>{% endfor %}
+        </details>
+      {% endif %}
+    {% endif %}
+    <p class="notice">AI-generated analysis · Not legal advice · Not proof of authenticity. Each shown quote was checked against its cited page.</p>
+    <a class="button primary" href="/">Upload another document</a>
+  </main>
+</body>
+</html>

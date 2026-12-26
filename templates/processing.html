@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Analyzing document · IntelliDoc</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="processing-body">
+  <nav class="nav">
+    <a class="brand" href="/"><span class="mark">I</span> IntelliDoc</a>
+    <span class="nav-note">Local document processing</span>
+  </nav>
+  <main class="process-wrap">
+    <div class="eyebrow">GOLD LOAN ANALYSIS</div>
+    <h1>Reading the details<span class="dots">.</span></h1>
+    <p class="process-file" id="filename">{{ job.name }}</p>
+    <section class="progress-card" aria-live="polite">
+      <p id="detail">{{ job.detail }}</p>
+      <div class="progress-section">
+        <div class="progress-top"><strong>Pages read</strong><span id="pages-count">Preparing page count</span></div>
+        <div class="track"><div class="bar" id="pages-bar"></div></div>
+      </div>
+      <div class="progress-section">
+        <div class="progress-top"><strong>Clauses analyzed</strong><span id="clauses-count">Waiting for extraction</span></div>
+        <div class="track"><div class="bar" id="clauses-bar"></div></div>
+      </div>
+      <p class="muted">The local model may take time to load or respond. Your document text stays on this computer.</p>
+    </section>
+    <section id="live-findings" class="live-findings" aria-live="polite" hidden>
+      <h2>Checklist findings</h2>
+      <p>These source checked results are ready while the local model reviews remaining clauses.</p>
+      <div id="live-finding-list" class="finding-list"></div>
+    </section>
+    <a class="text-link" href="/">Cancel and return home</a>
+  </main>
+  <script>
+    const id = {{ job.id|tojson }};
+    const progress = async () => {
+      try {
+        const response = await fetch(`/api/progress/${id}`);
+        const job = await response.json();
+        document.querySelector('#detail').textContent = job.detail || 'Working locally';
+        document.querySelector('#pages-count').textContent = job.pages_total
+          ? `${job.pages_done} of ${job.pages_total} pages read` : 'Preparing page count';
+        document.querySelector('#clauses-count').textContent = job.clauses_total
+          ? `${job.clauses_done} of ${job.clauses_total} clauses analyzed`
+          : (job.phase === 'extracting' ? 'Waiting for extraction' : 'Splitting clauses');
+        document.querySelector('#pages-bar').style.width = job.pages_total
+          ? `${Math.round(job.pages_done / job.pages_total * 100)}%` : '0%';
+        document.querySelector('#clauses-bar').style.width = job.clauses_total
+          ? `${Math.round(job.clauses_done / job.clauses_total * 100)}%` : '0%';
+        if (job.live_findings?.length) {
+          const section = document.querySelector('#live-findings');
+          const list = document.querySelector('#live-finding-list');
+          section.hidden = false;
+          list.replaceChildren();
+          for (const finding of job.live_findings) {
+            const card = document.createElement('article'); card.className = 'finding-card';
+            const heading = document.createElement('h3');
+            heading.textContent = `${finding.finding_type || 'Clause'} · Page ${finding.page} · Clause ${finding.clause_number}: ${finding.title}`;
+            const badge = document.createElement('span'); badge.className = `risk-badge risk-${finding.risk_level.toLowerCase().replaceAll(' ', '-')}`; badge.textContent = finding.risk_level;
+            const quote = document.createElement('blockquote'); quote.textContent = finding.source_quote;
+            card.append(heading, badge, quote);
+            for (const source of (finding.quotes || [])) {
+              const extra = document.createElement('blockquote');
+              extra.textContent = `Page ${source.page} · Clause ${source.clause_number}: ${source.text}`;
+              card.append(extra);
+            }
+            const explanation = document.createElement('p'); explanation.textContent = finding.explanation; card.append(explanation);
+            list.append(card);
+          }
+        }
+        if (job.status === 'complete' || job.status === 'error') {
+          location.href = `/result/${id}`;
+          return;
+        }
+      } catch {
+        document.querySelector('#detail').textContent = 'Waiting for the local app to respond';
+      }
+      window.setTimeout(progress, 700);
+    };
+    progress();
+  </script>
+</body>
+</html>
