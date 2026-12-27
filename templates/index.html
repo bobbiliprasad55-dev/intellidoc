@@ -1,7 +1,106 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntelliDoc · Understand before you sign</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
-<body><nav class="nav"><a class="brand" href="/" aria-label="IntelliDoc home"><span class="mark">I</span> IntelliDoc</a><span class="nav-note">Private document analysis</span></nav>
-<main class="wrap"><section class="hero"><canvas class="dot-field" aria-hidden="true"></canvas><div class="eyebrow">UNDERSTAND BEFORE YOU SIGN</div><h1>Read the details<br><em>with confidence.</em></h1><p>Upload a gold loan agreement to see its numbered clauses split and reviewed by a local AI model. Documents are processed on this computer and the uploaded file is discarded after extraction.</p><a class="button secondary" href="#how">How it works</a></section>
-<section class="upload card"><div class="eyebrow dark">START WITH A DOCUMENT</div><h2>Upload your file</h2><p class="muted">PDF, JPG, or PNG · up to {{ max_mb }} MB · PDF up to {{ max_pages }} pages</p>
-{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}<form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data"><label class="drop" for="document"><span class="upload-icon">↑</span><strong id="file-label">Choose a document</strong><span class="muted">or drag and drop it here</span></label><input id="document" name="document" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required><button class="button primary" type="submit">Upload document <span>→</span></button></form><p class="privacy">Local processing. Your upload is deleted after extraction.</p></section>
-<section id="how" class="how"><div class="eyebrow dark">HOW IT WORKS</div><div class="steps"><article><b>01</b><h3>Upload</h3><p>Choose a gold loan agreement PDF or image.</p></article><article><b>02</b><h3>Extract</h3><p>Text is read page by page. OCR is used for scanned pages.</p></article><article><b>03</b><h3>Review</h3><p>Check clause references and local AI explanations.</p></article></div></section><footer>AI-generated document assistance · Not legal advice · Not proof of authenticity</footer></main><script src="{{ url_for('static', filename='app.js') }}"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#000f2a">
+  <title>IntelliDoc · Understand before you sign</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="home-page">
+  <nav class="home-nav" id="nav" aria-label="Main navigation">
+    <div class="wrap">
+      <a class="logo" href="#top" aria-label="IntelliDoc home">
+        <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="2" width="19" height="25" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h9M8 14h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="20" cy="20" r="6.5" fill="#d7f13c"/><path d="m17.2 20.2 2 2 3.6-4" fill="none" stroke="#000f2a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        IntelliDoc
+      </a>
+      <div class="home-links">
+        <a href="#top">Home</a><a href="#how">How it works</a><a href="#checks">What we look for</a><a href="#faq">FAQ</a>
+      </div>
+      <a class="home-button nav-button" href="#upload">Upload</a>
+    </div>
+  </nav>
+
+  <main>
+    <header class="intro-hero" id="top">
+      <canvas class="hero-canvas" id="night" aria-hidden="true"></canvas>
+      <canvas class="hero-canvas hero-day" id="day" aria-hidden="true"></canvas>
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <h1 data-in aria-label="Understand before you sign"><span class="headline-line" aria-hidden="true">Understand <em>before</em></span><span class="headline-line" aria-hidden="true">you sign</span></h1>
+          <p class="lead" data-in>IntelliDoc reads your gold loan agreement and points out clauses that may matter, in plain words beside the original text.</p>
+          <div class="hero-actions" data-in><button class="home-button" id="pick" type="button">Upload document <span aria-hidden="true">↗</span></button><a class="plain-link" href="#how">How it works</a></div>
+          <p class="hero-fine" data-in>PDF, JPG or PNG. It helps explain a document; it is not legal advice.</p>
+        </div>
+        <aside class="example-report" data-in aria-label="Example risk report">
+          <div class="report-heading"><span>Gold loan agreement</span><span class="example-tag">Example</span></div>
+          <div class="score-ring">
+            <svg viewBox="0 0 150 150" aria-hidden="true"><circle cx="75" cy="75" r="68" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="9"/><circle id="arc" cx="75" cy="75" r="68" fill="none" stroke="#d7f13c" stroke-width="9" stroke-dasharray="307.6 427.3"/></svg>
+            <div><b id="score">72</b><span>Risk score / 100</span></div>
+          </div>
+          <ul>
+            <li><span>Auction after 7 days</span><span class="example-risk high">High</span></li>
+            <li><span>Charge for early repayment</span><span class="example-risk med">Medium</span></li>
+            <li><span>Monthly due date</span><span class="example-risk info">Important</span></li>
+          </ul>
+          <p class="example-caption">Illustrative example only</p>
+        </aside>
+      </div>
+      <div class="intro-overlay" id="intro" hidden aria-hidden="true"><canvas id="fog"></canvas><div id="count"></div><button id="skip" type="button" aria-label="Skip intro animation">Skip intro</button></div>
+    </header>
+
+    <section id="how"><div class="wrap">
+      <div class="section-heading"><h2>From fine print<br>to <em>clear</em> answers</h2><p>Three steps to understand the terms before you decide what to do next.</p></div>
+      <div class="steps-grid">
+        <article class="step-card reveal"><span class="step-number">01</span><div><h3>Upload</h3><p>Add a gold loan agreement PDF or a JPG or PNG page. Each page is read.</p></div></article>
+        <article class="step-card reveal"><span class="step-number">02</span><div><h3>Analyse</h3><p>Clauses are checked for charges, deadlines, duties and conflicting terms.</p></div></article>
+        <article class="step-card step-card-accent reveal"><span class="step-number">03</span><div><h3>Review risks</h3><p>See each finding with its original wording and a plain language explanation.</p></div></article>
+      </div>
+    </div></section>
+
+    <section id="example"><div class="wrap">
+      <div class="section-heading"><h2>See the <em>fine print</em></h2><p>Example clauses from a made-up gold loan agreement, with illustrative notes.</p></div>
+      <div class="example-sheet" aria-label="Example clauses and explanations">
+        <div class="example-clause reveal"><mark>Penal interest of 3% per month</mark> applies to an overdue amount.</div><div class="example-note reveal"><span class="example-risk high">High</span><p>A recurring charge may add to an overdue balance.</p></div>
+        <div class="example-clause reveal">The pledged gold may be <mark>auctioned after 7 days</mark> of default.</div><div class="example-note reveal"><span class="example-risk high">High</span><p>The agreement gives a short delay before auction.</p></div>
+        <div class="example-clause reveal">Closing the loan early attracts a <mark>charge of 4%</mark>.</div><div class="example-note reveal"><span class="example-risk med">Medium</span><p>Early repayment may require an additional payment.</p></div>
+      </div>
+      <p class="example-caption below-caption">All clauses and risk labels above are examples, not analysis of your document.</p>
+    </div></section>
+
+    <section id="checks"><div class="wrap">
+      <div class="section-heading"><h2>What we <em>look for</em></h2></div>
+      <div class="look-grid">
+        <article class="reveal"><h3>Penalties and charges</h3><p>Fees, penal interest and costs for repaying early.</p></article>
+        <article class="reveal"><h3>Deadlines</h3><p>Due dates, notice periods and auction timelines.</p></article>
+        <article class="reveal"><h3>Your obligations</h3><p>What the agreement asks you to do and what it says may happen next.</p></article>
+        <article class="reveal"><h3>Unclear or conflicting terms</h3><p>Clauses that are vague or do not match another clause.</p></article>
+      </div>
+    </div></section>
+
+    <section id="faq"><div class="wrap">
+      <div class="section-heading"><h2>Good <em>to know</em></h2></div>
+      <div class="faq-list">
+        <details><summary>Is this legal advice?</summary><p>No. It helps you understand a document. Ask a qualified person before making important decisions.</p></details>
+        <details><summary>Can it miss something?</summary><p>Yes. Read the full agreement too.</p></details>
+        <details><summary>Where is my document processed?</summary><p>On the computer running IntelliDoc, using a local AI model.</p></details>
+        <details><summary>What files can I upload?</summary><p>Gold loan agreements in PDF, JPG or PNG format. Scanned PDF pages can be read with OCR.</p></details>
+        <details><summary>What if a photo or scan is blurry?</summary><p>Text and numbers may be read incorrectly. Upload a clearer copy and check the extracted text.</p></details>
+      </div>
+    </div></section>
+
+    <section class="home-upload" id="upload"><div class="wrap">
+      <h2>Check your document</h2>
+      <p class="upload-sub">Your agreement is analysed by a local model on this computer.</p>
+      {% if error %}<div class="error home-error" role="alert" tabindex="-1">{{ error }}</div>{% endif %}
+      <form action="{{ url_for('upload') }}" method="post" class="home-upload-form" id="form" enctype="multipart/form-data">
+        <label class="home-drop" id="drop" for="file"><input id="file" name="document" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required><b id="fname">Choose a file or drop it here</b><span>PDF, JPG or PNG · up to {{ max_mb }} MB · PDF up to {{ max_pages }} pages</span></label>
+        <button class="home-button submit-button" id="go" type="submit" disabled>Analyse document <span aria-hidden="true">↗</span></button>
+        <p class="form-message" id="msg" role="status" aria-live="polite"></p>
+      </form>
+    </div></section>
+  </main>
+  <footer class="home-footer"><div class="wrap"><a class="logo" href="#top" aria-label="IntelliDoc home"><svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="2" width="19" height="25" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h9M8 14h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="20" cy="20" r="6.5" fill="#d7f13c"/><path d="m17.2 20.2 2 2 3.6-4" fill="none" stroke="#000f2a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>IntelliDoc</a><span>For understanding documents. Not legal advice, and not a check of authenticity.</span></div></footer>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>
