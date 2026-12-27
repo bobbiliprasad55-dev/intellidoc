@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Gold loan analysis · IntelliDoc</title>
+  <title>Agreement analysis · IntelliDoc</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
-  <nav class="nav">
-    <a class="brand" href="/"><span class="mark">I</span> IntelliDoc</a>
-    <a class="nav-note" href="/">New document</a>
+<body class="result-body">
+  <nav class="app-nav" aria-label="Main navigation">
+    <a class="app-brand" href="/" aria-label="IntelliDoc home"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="2" width="19" height="25" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h9M8 14h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="20" cy="20" r="6.5" fill="#d7f13c"/><path d="m17.2 20.2 2 2 3.6-4" fill="none" stroke="#000f2a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>IntelliDoc</a>
+    <a class="app-nav-button" href="/">New document <span aria-hidden="true">↗</span></a>
   </nav>
   <main class="wrap result-wrap">
-    <div class="eyebrow dark">GOLD LOAN ANALYSIS</div>
+    <div class="eyebrow dark">{{ job.document_type|upper }} ANALYSIS</div>
     <h1 class="result-title">{{ job.name }}</h1>
     {% if job.error %}
       <section class="error result-error" role="alert">
@@ -35,7 +35,7 @@
           {% if not job.analysis.risk.complete %}<p class="score-incomplete">Only {{ job.analysis.risk.analyzed_clauses }} of {{ job.analysis.risk.total_clauses }} clauses were analyzed.</p>{% endif %}
         </article>
         <article class="overall-risk-card">
-          <span class="summary-label">OVERALL RISK LEVEL</span>
+          <span class="summary-label risk-level-label">Overall risk level</span>
           <strong class="overall-risk risk-{{ job.analysis.risk.overall_level|lower }}">{{ job.analysis.risk.overall_level }}</strong>
           <div class="risk-counts">
             <span><b>{{ job.analysis.risk.counts.High }}</b> High</span>
@@ -52,7 +52,20 @@
         <div><span class="summary-label">LOCAL MODEL</span><strong>{{ job.analysis.model }}</strong></div>
         <div><span class="summary-label">CONTEXT LIMIT</span><strong>{{ job.analysis.num_ctx }} tokens</strong></div>
       </section>
-      <div class="eyebrow dark section-label">CLAUSE FINDINGS</div>
+      {% if job.analysis.not_analyzed_clauses %}
+        <section class="not-analyzed-section" aria-labelledby="not-analyzed-title">
+          <div class="eyebrow dark section-label" id="not-analyzed-title">NOT ANALYSED</div>
+          <p>These clauses did not receive a validated model response. They are excluded from the risk score.</p>
+          {% for clause in job.analysis.not_analyzed_clauses %}
+            <article class="not-analyzed-card">
+              <header><div><span class="finding-reference">Page {{ clause.page }} · Clause {{ clause.clause_number }}</span><h2>{{ clause.title }}</h2></div><span class="risk-badge risk-not-analysed">Not analysed</span></header>
+              <div class="source-block"><span class="source-label">ORIGINAL TEXT · PAGE {{ clause.page }}</span><blockquote>{{ clause.source_quote }}</blockquote></div>
+              <p>{{ clause.reason }}</p>
+            </article>
+          {% endfor %}
+        </section>
+      {% endif %}
+      <div class="eyebrow dark section-label">{{ job.analysis.document_type|upper }} FINDINGS</div>
       {% if job.analysis.findings %}
         <div class="finding-list">
           {% for finding in job.analysis.findings %}

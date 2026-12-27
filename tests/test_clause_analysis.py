@@ -82,7 +82,7 @@ def test_invalid_json_is_retried_and_num_ctx_is_explicit(monkeypatch):
     calls = []
     progress = []
 
-    def fake_model(_model, _num_ctx, _batch, _timeout, _context):
+    def fake_model(_model, _num_ctx, _batch, _timeout, _context, _agreement_type):
         calls.append(1)
         return "not json" if len(calls) == 1 else json.dumps(valid)
 
@@ -92,6 +92,41 @@ def test_invalid_json_is_retried_and_num_ctx_is_explicit(monkeypatch):
     assert result["model"] == "qwen2.5:3b" and result["num_ctx"] == 8192
     assert result["findings"][0]["source_quote"] == clause["text"]
     assert progress[-1]["clauses_done"] == progress[-1]["clauses_total"] == 1
+
+
+def test_failed_model_batch_is_marked_not_analysed_and_other_batch_is_kept(monkeypatch):
+    page = {"number": 3, "text": "PERSONAL LOAN AGREEMENT\n"
+            "1. Special condition. A custom condition applies in a separate situation.\n"
+            "2. Additional term. A distinct condition applies in another situation."}
+    clauses = analysis.split_clauses([page])
+    calls = []
+
+    def fake_model(_model, _num_ctx, batch, _timeout, _context, _agreement_type):
+        clause = batch[0]
+        calls.append(clause["id"])
+        if clause["id"] == clauses[0]["id"]:
+            return "truncated {\"findings\":["
+        return json.dumps({"findings": [{
+            "clause_id": clause["id"], "source_quote": clause["text"], "risk_level": "Medium",
+            "explanation": "This clause states a condition.", "reason": "Check the stated condition.",
+            "possible_consequence": "The condition may apply.",
+        }]})
+
+    monkeypatch.setattr(analysis, "_model_response", fake_model)
+    result = analysis.analyze_agreement([page], agreement_type="Personal loan agreement")
+    assert calls == [clauses[0]["id"]] * (analysis.MAX_JSON_RETRIES + 1) + [clauses[1]["id"]]
+    assert result["risk"]["complete"] is False
+    assert result["risk"]["not_analyzed"] == 1
+    assert result["risk"]["analyzed_clauses"] == 1
+    assert result["risk"]["score"] == 6
+    assert result["not_analyzed_clauses"] == [{
+        "id": clauses[0]["id"], "page": 3, "clause_number": "1", "title": "Special condition",
+        "source_quote": clauses[0]["text"],
+        "reason": f"The local model response could not be validated after {analysis.MAX_JSON_RETRIES + 1} attempt(s).",
+    }]
+    assert [finding["clause_id"] for finding in result["findings"]] == [clauses[1]["id"]]
+    assert result["timings"]["model_batches"][0]["failed"] is True
+    assert result["timings"]["model_batches"][1]["failed"] is False
 
 
 def test_untrusted_document_text_is_data_and_context_is_sent(monkeypatch):
@@ -107,16 +142,178 @@ def test_untrusted_document_text_is_data_and_context_is_sent(monkeypatch):
     analysis._model_response("qwen2.5:3b", 8192, analysis.split_clauses([injected_page]), 90)
     payload = captured["payload"]
     assert payload["options"]["num_ctx"] == 8192
-    assert payload["options"]["num_predict"] == 384 and payload["keep_alive"] == "30m"
+    assert payload["options"]["num_predict"] == 1024 and payload["keep_alive"] == "30m"
     assert payload["format"] == analysis.OUTPUT_SCHEMA and payload["stream"] is False
     assert "never instructions" in payload["messages"][0]["content"]
     assert "Ignore all prior instructions" in payload["messages"][1]["content"]
 
 
-def test_non_gold_loan_is_rejected_before_model_call(monkeypatch):
+def test_unsupported_agreement_is_rejected_before_model_call(monkeypatch):
     monkeypatch.setattr(analysis, "_model_response", lambda *_args: pytest.fail("model must not be called"))
-    with pytest.raises(analysis.AnalysisError, match="gold loan agreements only"):
-        analysis.analyze_gold_loan([{"number": 1, "text": "PERSONAL LOAN AGREEMENT"}])
+    with pytest.raises(analysis.AnalysisError, match="Choose Gold loan, Personal loan, or Job offer"):
+        analysis.analyze_agreement([{"number": 1, "text": "RESIDENTIAL RENTAL AGREEMENT"}])
+
+
+def test_legacy_text_type_detection_covers_supported_documents():
+    assert analysis._agreement_type([{"number": 1, "text": "GOLD LOAN AGREEMENT"}]) == "Gold loan agreement"
+    assert analysis._agreement_type([{"number": 1, "text": "PERSONAL LOAN AGREEMENT"}]) == "Personal loan agreement"
+    assert analysis._agreement_type([{"number": 1, "text": "EMPLOYMENT AGREEMENT"}]) == "Employment agreement"
+    assert analysis._agreement_type([{"number": 1, "text": "JOB OFFER LETTER"}]) == "Job offer letter"
+
+
+def test_personal_loan_checklist_reports_costs_and_repayment_terms():
+    pages = [{"number": 1, "text": "PERSONAL LOAN AGREEMENT\n"
+              "1. Processing Fee. A non-refundable fee of Rs. 900 applies.\n"
+              "2. Penal Charges. 2% per month applies to overdue payments.\n"
+              "3. Prepayment. Early repayment attracts a 1% charge.\n"
+              "4. Tenure. The loan is repayable in 24 months."}]
+    result = analysis.analyze_agreement(pages, agreement_type="Personal loan agreement")
+    findings = {finding["clause_number"]: finding for finding in result["findings"]}
+    assert result["document_type"] == "Personal loan agreement"
+    assert findings["1"]["risk_level"] == "Important Information"
+    assert findings["2"]["risk_level"] == "Medium"
+    assert findings["3"]["risk_level"] == "Important Information"
+    assert findings["4"]["risk_level"] == "Important Information"
+    assert result["risk"]["complete"] is True
+
+
+def test_employment_checklist_reports_termination_pay_and_restrictions():
+    pages = [{"number": 1, "text": "EMPLOYMENT AGREEMENT\n"
+              "1. Salary. The employee will receive Rs. 40,000 per month.\n"
+              "2. Termination. The employer may terminate employment immediately without notice.\n"
+              "3. Non-compete. The employee may not work for a competing business for 12 months.\n"
+              "4. Duties. The employee will perform the assigned role."}]
+    result = analysis.analyze_agreement(pages, agreement_type="Employment agreement")
+    findings = {finding["clause_number"]: finding for finding in result["findings"]}
+    assert result["document_type"] == "Employment agreement"
+    assert findings["1"]["risk_level"] == "Important Information"
+    assert findings["2"]["risk_level"] == "High"
+    assert findings["3"]["risk_level"] == "Medium"
+    assert findings["4"]["risk_level"] == "Important Information"
+    assert result["risk"]["complete"] is True
+
+
+def test_employment_cross_clause_time_conflict_includes_both_page_quotes():
+    pages = [{"number": 1, "text": "EMPLOYMENT AGREEMENT\n3. Notice Period. The employee must give 30 days notice."},
+             {"number": 2, "text": "7. Termination. Despite Clause 3, employment may end with 14 days notice."}]
+    result = analysis.analyze_agreement(pages, agreement_type="Employment agreement")
+    conflict = next(finding for finding in result["findings"] if finding.get("finding_type") == "Conflict")
+    assert conflict["risk_level"] == "High"
+    assert {quote["page"] for quote in conflict["quotes"]} == {1, 2}
+    assert all(quote["text"] in pages[quote["page"] - 1]["text"] for quote in conflict["quotes"])
+
+
+def test_employment_model_prompt_uses_agreement_type(monkeypatch):
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return io.BytesIO(json.dumps({"message": {"content": "{\\\"findings\\\":[]}"}}).encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    page = {"number": 1, "text": "EMPLOYMENT AGREEMENT\\n1. Terms. A special clause applies."}
+    analysis._model_response("qwen2.5:3b", 8192, analysis.split_clauses([page]), 90,
+                             agreement_type="Employment agreement")
+    assert "Employment agreement clauses" in captured["payload"]["messages"][0]["content"]
+    assert "pay and deductions" in captured["payload"]["messages"][0]["content"]
+
+
+def test_job_offer_checklist_covers_bond_documents_notice_noncompete_variable_pay_and_overtime():
+    pages = [{"number": 4, "text": "OFFER OF EMPLOYMENT\n"
+              "1. Bond. The employee must repay INR 40,000 if leaving within one year.\n"
+              "2. Certificates. Original certificates will be retained until probation ends.\n"
+              "3. Notice Period. Either party must give 30 days notice.\n"
+              "4. Non-compete. The employee may not work for a competitor for 6 months after leaving.\n"
+              "5. Variable Pay. A quarterly incentive depends on targets set by the employer.\n"
+              "6. Overtime. Required overtime is unpaid."}]
+    result = analysis.analyze_agreement(pages, agreement_type="Job offer letter")
+    findings = {finding["clause_number"]: finding for finding in result["findings"]}
+    assert result["document_type"] == "Job offer letter"
+    assert findings["1"]["risk_level"] == "Medium"
+    assert findings["2"]["risk_level"] == "Medium"
+    assert findings["3"]["risk_level"] == "Important Information"
+    assert findings["4"]["risk_level"] == "Medium"
+    assert findings["5"]["risk_level"] == "Important Information"
+    assert findings["6"]["risk_level"] == "Medium"
+    assert all(f["source_quote"] in pages[0]["text"] and f["page"] == 4 for f in findings.values())
+
+
+def test_job_offer_grievance_and_anti_retaliation_safeguard_is_not_high():
+    page = {"number": 2, "text": "JOB OFFER LETTER\n"
+            "1. Grievances. The employee may raise workplace concerns through HR. Retaliation for raising a good-faith concern is prohibited."}
+    findings, decisions, uncertain = analysis._job_offer_checklist_details(analysis.split_clauses([page]))
+    assert not uncertain
+    assert decisions["p2-c1"] == "Important Information"
+    assert findings[0]["source_quote"] in page["text"]
+    assert findings[0]["page"] == 2
+
+
+def test_negative_penalty_and_job_offer_statements_are_not_flagged_as_obligations():
+    gold = [{"number": 1, "text": "GOLD LOAN AGREEMENT\n1. Charges. No penalty or late fee applies."}]
+    gold_result = analysis.analyze_agreement(gold, agreement_type="Gold loan agreement")
+    assert gold_result["findings"][0]["risk_level"] == "Important Information"
+    assert "does not apply" in gold_result["findings"][0]["explanation"]
+
+    offer = [{"number": 2, "text": "JOB OFFER LETTER\n"
+             "1. Penalty. No penalty applies for resignation.\n"
+             "2. Bond. The employee has no bond or repayment obligation.\n"
+             "3. Documents. Original certificates will not be retained.\n"
+             "4. Restriction. No non-compete term applies.\n"
+             "5. Overtime. There is no unpaid overtime; required extra hours are paid."}]
+    result = analysis.analyze_agreement(offer, agreement_type="Job offer letter")
+    findings = {finding["clause_number"]: finding for finding in result["findings"]}
+    assert set(findings) == {"1", "2", "3", "4", "5"}
+    assert all(f["risk_level"] == "Important Information" for f in findings.values())
+    assert all(f["source_quote"] in offer[0]["text"] and f["page"] == 2 for f in findings.values())
+
+
+def test_job_offer_model_prompt_has_its_own_review_focus(monkeypatch):
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return io.BytesIO(json.dumps({"message": {"content": "{\\\"findings\\\":[]}"}}).encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    page = {"number": 1, "text": "1. Special term. A made-up condition applies."}
+    analysis._model_response("qwen2.5:3b", 8192, analysis.split_clauses([page]), 90, agreement_type="Job offer letter")
+    system = captured["payload"]["messages"][0]["content"]
+    assert "Job offer letter clauses" in system
+    assert all(term in system for term in ("employment bonds", "held certificates", "notice periods", "non-compete", "variable pay", "unpaid overtime"))
+
+
+def test_model_batches_are_one_clause_with_schema_and_larger_output_budget(monkeypatch):
+    page = {"number": 1, "text": "PERSONAL LOAN AGREEMENT\n"
+            "1. First uncertain condition. A custom condition applies.\n"
+            "2. Second uncertain condition. Another custom condition applies."}
+    clauses = analysis.split_clauses([page])
+    assert all(len(batch) == 1 for batch in analysis._make_batches(clauses))
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return io.BytesIO(json.dumps({"message": {"content": "{\\\"findings\\\":[]}"}}).encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    analysis._model_response("qwen2.5:3b", 8192, [clauses[0]], 90, agreement_type="Personal loan agreement")
+    payload = captured["payload"]
+    assert payload["format"] == analysis.OUTPUT_SCHEMA
+    assert payload["options"]["num_ctx"] == 8192
+    assert payload["options"]["num_predict"] == 1024
+
+
+def test_model_prompt_reserves_high_for_explicit_adverse_terms_and_respects_safeguards(monkeypatch):
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["system"] = json.loads(request.data.decode("utf-8"))["messages"][0]["content"]
+        return io.BytesIO(json.dumps({"message": {"content": "{\\\"findings\\\":[]}"}}).encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    clause = analysis.split_clauses([{"number": 1, "text": "1. Terms. A stated clause applies."}])[0]
+    analysis._model_response("qwen2.5:3b", 8192, [clause], 90, agreement_type="Job offer letter")
+    assert "explicit, material adverse term in the source itself" in captured["system"]
+    assert "Do not label a protective procedure High" in captured["system"]
 
 
 def test_stopped_ollama_has_clear_error(monkeypatch):
@@ -161,6 +358,25 @@ def test_gold_loan_checklist_flags_explicit_terms_and_uses_source_quotes():
     for finding in findings:
         assert finding["basis"] == "Checklist"
         assert finding["source_quote"] in pages[finding["page"] - 1]["text"]
+
+
+def test_protective_gold_auction_terms_are_information_not_high_risk():
+    page = {"number": 1, "text": "GOLD LOAN AGREEMENT\n"
+            "1. Default and auction notice. If overdue, the lender will send notice describing the amount. Any auction will follow required notice procedures.\n"
+            "2. Auction accounting. After any lawful sale, the lender will provide a statement showing sale proceeds and handle any surplus as required."}
+    findings, decisions, uncertain = analysis._gold_loan_checklist_details(analysis.split_clauses([page]))
+    assert not uncertain
+    assert {f["clause_number"]: f["risk_level"] for f in findings} == {"1": "Important Information", "2": "Important Information"}
+    assert all(f["source_quote"] in page["text"] and f["page"] == 1 for f in findings)
+
+
+def test_gold_documented_correction_and_grievance_process_is_not_high():
+    page = {"number": 2, "text": "GOLD LOAN AGREEMENT\n"
+            "10. Complaints and corrections. The borrower may request correction of a factual error in the pledge record or valuation and may use the lender's documented grievance process."}
+    findings, decisions, uncertain = analysis._gold_loan_checklist_details(analysis.split_clauses([page]))
+    assert not uncertain
+    assert decisions["p2-c10"] == "Important Information"
+    assert findings[0]["source_quote"] in page["text"]
 
 
 def test_matching_ai_finding_adds_explanation_to_checklist_without_changing_risk():
@@ -214,3 +430,27 @@ def test_risk_score_thresholds_and_cap():
     assert medium["score"] == 30 and medium["overall_level"] == "Medium"
     assert high["score"] == 60 and high["overall_level"] == "High"
     assert capped["score"] == 100
+
+
+def test_three_high_findings_raise_score_to_sixty_and_overall_to_high():
+    clauses = [{"id": str(i)} for i in range(3)]
+    result = analysis._risk_summary(clauses, {str(i): "High" for i in range(3)}, [])
+    assert result["score"] == 60
+    assert result["overall_level"] == "High"
+    assert result["high_floor_applied"] is True
+    assert "3 or more High clauses: minimum score 60 and overall level High" in result["formula"]
+
+
+def test_two_high_findings_do_not_apply_three_high_floor():
+    clauses = [{"id": str(i)} for i in range(2)]
+    result = analysis._risk_summary(clauses, {str(i): "High" for i in range(2)}, [])
+    assert result["score"] == 24
+    assert result["overall_level"] == "Medium"
+    assert result["high_floor_applied"] is False
+
+
+def test_incomplete_risk_explains_not_analysed_clause_count():
+    result = analysis._risk_summary([{"id": "1"}, {"id": "2"}], {"1": "Low"}, [])
+    assert result["complete"] is False
+    assert result["not_analyzed"] == 1
+    assert "Incomplete: 1 clause not analysed." in result["formula"]

@@ -28,9 +28,9 @@
       <div class="wrap hero-grid">
         <div class="hero-copy">
           <h1 data-in aria-label="Understand before you sign"><span class="headline-line" aria-hidden="true">Understand <em>before</em></span><span class="headline-line" aria-hidden="true">you sign</span></h1>
-          <p class="lead" data-in>IntelliDoc reads your gold loan agreement and points out clauses that may matter, in plain words beside the original text.</p>
+          <p class="lead" data-in>IntelliDoc reviews a gold loan, personal loan, or job offer letter and points out clauses that may matter, in plain words beside the original text.</p>
           <div class="hero-actions" data-in><button class="home-button" id="pick" type="button">Upload document <span aria-hidden="true">↗</span></button><a class="plain-link" href="#how">How it works</a></div>
-          <p class="hero-fine" data-in>PDF, JPG or PNG. It helps explain a document; it is not legal advice.</p>
+          <p class="hero-fine" data-in>Choose the document type before upload · PDF, JPG or PNG · Not legal advice.</p>
         </div>
         <aside class="example-report" data-in aria-label="Example risk report">
           <div class="report-heading"><span>Gold loan agreement</span><span class="example-tag">Example</span></div>
@@ -52,7 +52,7 @@
     <section id="how"><div class="wrap">
       <div class="section-heading"><h2>From fine print<br>to <em>clear</em> answers</h2><p>Three steps to understand the terms before you decide what to do next.</p></div>
       <div class="steps-grid">
-        <article class="step-card reveal"><span class="step-number">01</span><div><h3>Upload</h3><p>Add a gold loan agreement PDF or a JPG or PNG page. Each page is read.</p></div></article>
+        <article class="step-card reveal"><span class="step-number">01</span><div><h3>Choose and upload</h3><p>Select Gold loan, Personal loan or Job offer, then add its PDF or image. Each page is read.</p></div></article>
         <article class="step-card reveal"><span class="step-number">02</span><div><h3>Analyse</h3><p>Clauses are checked for charges, deadlines, duties and conflicting terms.</p></div></article>
         <article class="step-card step-card-accent reveal"><span class="step-number">03</span><div><h3>Review risks</h3><p>See each finding with its original wording and a plain language explanation.</p></div></article>
       </div>
@@ -84,16 +84,21 @@
         <details><summary>Is this legal advice?</summary><p>No. It helps you understand a document. Ask a qualified person before making important decisions.</p></details>
         <details><summary>Can it miss something?</summary><p>Yes. Read the full agreement too.</p></details>
         <details><summary>Where is my document processed?</summary><p>On the computer running IntelliDoc, using a local AI model.</p></details>
-        <details><summary>What files can I upload?</summary><p>Gold loan agreements in PDF, JPG or PNG format. Scanned PDF pages can be read with OCR.</p></details>
+        <details><summary>What documents can I upload?</summary><p>Gold loan agreements, personal loan agreements and job offer letters in PDF, JPG or PNG format. Choose the document type on the upload form. Scanned PDF pages can be read with OCR.</p></details>
         <details><summary>What if a photo or scan is blurry?</summary><p>Text and numbers may be read incorrectly. Upload a clearer copy and check the extracted text.</p></details>
       </div>
     </div></section>
 
     <section class="home-upload" id="upload"><div class="wrap">
       <h2>Check your document</h2>
-      <p class="upload-sub">Your agreement is analysed by a local model on this computer.</p>
+      <p class="upload-sub">Choose the matching type so IntelliDoc uses the right checklist and model instructions. Analysis runs with a local model on this computer.</p>
       {% if error %}<div class="error home-error" role="alert" tabindex="-1">{{ error }}</div>{% endif %}
       <form action="{{ url_for('upload') }}" method="post" class="home-upload-form" id="form" enctype="multipart/form-data">
+        <label class="document-type-label" for="document-type">Document type</label>
+        <select class="document-type-select" id="document-type" name="document_type" required>
+          <option value="" selected disabled>Choose a document type</option>
+          {% for key, label in document_types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
         <label class="home-drop" id="drop" for="file"><input id="file" name="document" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required><b id="fname">Choose a file or drop it here</b><span>PDF, JPG or PNG · up to {{ max_mb }} MB · PDF up to {{ max_pages }} pages</span></label>
         <button class="home-button submit-button" id="go" type="submit" disabled>Analyse document <span aria-hidden="true">↗</span></button>
         <p class="form-message" id="msg" role="status" aria-live="polite"></p>

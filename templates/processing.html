@@ -3,29 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Analyzing document · IntelliDoc</title>
+  <title>Analyzing agreement · IntelliDoc</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="processing-body">
-  <nav class="nav">
-    <a class="brand" href="/"><span class="mark">I</span> IntelliDoc</a>
+  <nav class="app-nav" aria-label="Main navigation">
+    <a class="app-brand" href="/" aria-label="IntelliDoc home"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="2" width="19" height="25" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h9M8 14h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="20" cy="20" r="6.5" fill="#d7f13c"/><path d="m17.2 20.2 2 2 3.6-4" fill="none" stroke="#000f2a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>IntelliDoc</a>
     <span class="nav-note">Local document processing</span>
   </nav>
   <main class="process-wrap">
-    <div class="eyebrow">GOLD LOAN ANALYSIS</div>
+    <div class="eyebrow">{{ job.document_type|upper }}</div>
     <h1>Reading the details<span class="dots">.</span></h1>
     <p class="process-file" id="filename">{{ job.name }}</p>
     <section class="progress-card" aria-live="polite">
       <p id="detail">{{ job.detail }}</p>
       <div class="progress-section">
         <div class="progress-top"><strong>Pages read</strong><span id="pages-count">Preparing page count</span></div>
-        <div class="track"><div class="bar" id="pages-bar"></div></div>
+        <div class="track" role="progressbar" aria-label="Pages read" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="bar" id="pages-bar"></div></div>
       </div>
       <div class="progress-section">
-        <div class="progress-top"><strong>Clauses analyzed</strong><span id="clauses-count">Waiting for extraction</span></div>
-        <div class="track"><div class="bar" id="clauses-bar"></div></div>
+        <div class="progress-top"><strong>Clauses processed</strong><span id="clauses-count">Waiting for extraction</span></div>
+        <div class="track" role="progressbar" aria-label="Clauses analyzed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="bar" id="clauses-bar"></div></div>
       </div>
-      <p class="muted">The local model may take time to load or respond. Your document text stays on this computer.</p>
+    <p class="local-model-note"><strong>Local model may take time.</strong> The {{ job.document_type|lower }} checklist runs first; the local model reviews clauses the checklist cannot decide confidently. It can take a while to load or respond. Your document text stays on this computer.</p>
     </section>
     <section id="live-findings" class="live-findings" aria-live="polite" hidden>
       <h2>Checklist findings</h2>
@@ -44,12 +44,16 @@
         document.querySelector('#pages-count').textContent = job.pages_total
           ? `${job.pages_done} of ${job.pages_total} pages read` : 'Preparing page count';
         document.querySelector('#clauses-count').textContent = job.clauses_total
-          ? `${job.clauses_done} of ${job.clauses_total} clauses analyzed`
+          ? `${job.clauses_done} of ${job.clauses_total} clauses processed`
           : (job.phase === 'extracting' ? 'Waiting for extraction' : 'Splitting clauses');
-        document.querySelector('#pages-bar').style.width = job.pages_total
-          ? `${Math.round(job.pages_done / job.pages_total * 100)}%` : '0%';
-        document.querySelector('#clauses-bar').style.width = job.clauses_total
-          ? `${Math.round(job.clauses_done / job.clauses_total * 100)}%` : '0%';
+        const updateBar = (selector, done, total) => {
+          const percent = total ? Math.max(0, Math.min(100, done >= total ? 100 : Math.round(done / total * 100))) : 0;
+          const bar = document.querySelector(selector);
+          bar.style.width = `${percent}%`;
+          bar.parentElement.setAttribute('aria-valuenow', String(percent));
+        };
+        updateBar('#pages-bar', job.pages_done, job.pages_total);
+        updateBar('#clauses-bar', job.clauses_done, job.clauses_total);
         if (job.live_findings?.length) {
           const section = document.querySelector('#live-findings');
           const list = document.querySelector('#live-finding-list');

@@ -129,14 +129,19 @@
   const message = $('#msg');
   const form = $('#form');
   const pick = $('#pick');
+  const documentType = $('#document-type');
+  function updateSubmitState() {
+    if (submit) submit.disabled = !(file?.files?.length && documentType?.value);
+  }
 
   function updateFile(selected) {
     if (!selected) return;
     if (name) name.textContent = selected.name;
-    if (submit) submit.disabled = false;
+    updateSubmitState();
     if (message) message.textContent = '';
   }
   file?.addEventListener('change', () => updateFile(file.files?.[0]));
+  documentType?.addEventListener('change', updateSubmitState);
   pick?.addEventListener('click', () => {
     file?.click();
   });

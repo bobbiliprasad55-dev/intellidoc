@@ -11,12 +11,13 @@ from flask import Flask, jsonify, redirect, render_template, request, url_for
 from PIL import Image
 from werkzeug.utils import secure_filename
 
-from clause_analysis import AnalysisError, analyze_gold_loan, split_clauses
+from clause_analysis import AnalysisError, analyze_agreement, split_clauses
 from extraction import extract_document
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 100
 ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png"}
+DOCUMENT_TYPES = {"gold_loan": "Gold loan agreement", "personal_loan": "Personal loan agreement", "job_offer": "Job offer letter"}
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 
@@ -29,20 +30,24 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.get("/")
     def home():
-        return render_template("index.html", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES)
+        return render_template("index.html", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES, document_types=DOCUMENT_TYPES)
 
     @app.post("/upload")
     def upload():
+        type_key = request.form.get("document_type", "")
+        selected_type = DOCUMENT_TYPES.get(type_key)
+        if not selected_type:
+            return render_template("index.html", error="Choose a document type before uploading.", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES, document_types=DOCUMENT_TYPES), 400
         file = request.files.get("document")
         if not file or not file.filename:
-            return render_template("index.html", error="Choose a PDF, JPG, or PNG file.", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES), 400
+            return render_template("index.html", error="Choose a PDF, JPG, or PNG file.", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES, document_types=DOCUMENT_TYPES), 400
         display_name = secure_filename(Path(file.filename).name)
         suffix = Path(display_name).suffix.lower().lstrip(".")
         if suffix not in ALLOWED_EXTENSIONS:
-            return render_template("index.html", error="That file type is not supported.", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES), 400
+            return render_template("index.html", error="That file type is not supported.", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES, document_types=DOCUMENT_TYPES), 400
         data = file.read(MAX_UPLOAD_BYTES + 1)
         if len(data) > MAX_UPLOAD_BYTES:
-            return render_template("index.html", error="The file is larger than 20 MB.", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES), 413
+            return render_template("index.html", error="The file is larger than 20 MB.", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES, document_types=DOCUMENT_TYPES), 413
         try:
             if suffix == "pdf":
                 with fitz.open(stream=data, filetype="pdf") as pdf:
@@ -55,11 +60,11 @@ def create_app(test_config: dict | None = None) -> Flask:
                     image.verify()
         except (fitz.FileDataError, fitz.EmptyFileError, OSError, ValueError) as exc:
             message = str(exc) if isinstance(exc, ValueError) and str(exc) else "The file could not be read as a valid document."
-            return render_template("index.html", error=message, max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES), 400
+            return render_template("index.html", error=message, max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES, document_types=DOCUMENT_TYPES), 400
 
         job_id = uuid.uuid4().hex
         job = {
-            "id": job_id, "name": display_name, "status": "queued", "phase": "queued",
+            "id": job_id, "name": display_name, "document_type": selected_type, "status": "queued", "phase": "queued",
             "pages_done": 0, "pages_total": 0, "clauses_done": 0, "clauses_total": 0,
             "detail": "Waiting to read the document", "pages": [], "clauses": [], "analysis": None,
             "live_findings": [], "error": None,
@@ -87,8 +92,8 @@ def create_app(test_config: dict | None = None) -> Flask:
                         job.update(status="processing", **update)
 
                 analysis_progress({"phase": "classifying", "clauses_done": 0, "clauses_total": len(clauses),
-                                   "detail": "Checking whether this is a gold loan agreement"})
-                analysis = analyze_gold_loan(pages, progress=analysis_progress)
+                                   "detail": "Identifying agreement type"})
+                analysis = analyze_agreement(pages, progress=analysis_progress, agreement_type=selected_type)
                 with JOBS_LOCK:
                     job.update(pages=pages, clauses=clauses, analysis=analysis,
                                clauses_done=len(clauses), clauses_total=len(clauses),
@@ -137,7 +142,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.errorhandler(413)
     def too_large(_error):
-        return render_template("index.html", error="The file is larger than 20 MB.", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES), 413
+        return render_template("index.html", error="The file is larger than 20 MB.", max_mb=MAX_UPLOAD_BYTES // (1024 * 1024), max_pages=MAX_PAGES, document_types=DOCUMENT_TYPES), 413
 
     return app
 
